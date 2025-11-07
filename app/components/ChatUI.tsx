@@ -15,9 +15,42 @@ type Message = {
 
 export default function ChatUI() {
 	const [messages, setMessages] = useState<Message[]>([]);
-	const [input, setInput] = useState<string>("");
 	const [isLoading, setIsLoading] = useState<boolean>(false);
 	const chatContainerRef = useRef<HTMLDivElement>(null);
+	const [newMessage, setNewMessage] = useState("");
+	const wsRef = useRef<WebSocket | null>(null);
+
+	useEffect(() => {
+		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+		const ws = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+		wsRef.current = ws;
+
+		ws.onopen = () => {
+			console.log("WebSocket connection opened");
+		};
+
+		ws.onclose = () => {
+			console.log("WebSocket connection closed");
+		};
+
+		ws.onmessage = (event) => {
+            setIsLoading(false);
+			setMessages((prevMessages) => [
+				...prevMessages,
+				{
+					id: event.data.id ? event.data.id : Date.now(),
+					text: event.data.text ? event.data.text : event.data,
+					sender: event.data.sender ? event.data.sender : "ai",
+				},
+			]);
+		};
+
+		return () => {
+			if (wsRef.current) {
+				wsRef.current.close();
+			}
+		};
+	}, []);
 
 	// Automatically scroll to the bottom when messages change
 	useEffect(() => {
@@ -28,59 +61,66 @@ export default function ChatUI() {
 	}, [messages]);
 
 	// Handle form submission and call the n8n webhook
-	const handleSendMessage = async (e: FormEvent<HTMLFormElement>) => {
+	const sendMessage = async (e: FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
-		if (input.trim() === "" || isLoading) return;
+		if (!newMessage.trim() || isLoading) return;
 
 		const userMessage: Message = {
 			id: Date.now(),
-			text: input,
+			text: newMessage,
 			sender: "user",
 		};
 		setMessages((prevMessages) => [...prevMessages, userMessage]);
 
-		const messageToSend = input;
-		setInput("");
-		setIsLoading(true);
-
 		try {
-			const response = await fetch("http://localhost:5678/webhook/chat", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ message: messageToSend }),
-			});
-
-			if (!response.ok) {
-				throw new Error(
-					`Network response was not ok: ${response.statusText}`
-				);
+			setIsLoading(true);
+			if (wsRef.current?.readyState === WebSocket.OPEN) {
+				wsRef.current.send(newMessage);
 			}
-
-			const data = await response.json();
-
-			if (!data.output) {
-				throw new Error("Invalid response format from the server.");
-			}
-
-			const aiResponse: Message = {
-				id: Date.now() + 1,
-				text: data.output, // The markdown text from the AI
-				sender: "ai",
-			};
-			setMessages((prevMessages) => [...prevMessages, aiResponse]);
-		} catch (error) {
-			console.error("Failed to fetch from n8n:", error);
-			const errorMessage: Message = {
-				id: Date.now() + 1,
-				text: "Sorry, something went wrong. Please try again.",
-				sender: "ai",
-			};
-			setMessages((prevMessages) => [...prevMessages, errorMessage]);
+		} catch (e) {
+			console.error("WebSocket send error:", e);
 		} finally {
-			setIsLoading(false);
+			setNewMessage("");
 		}
+
+		// try {
+		// 	const response = await fetch("http://localhost:5678/webhook/chat", {
+		// 		method: "POST",
+		// 		headers: {
+		// 			"Content-Type": "application/json",
+		// 		},
+		// 		body: JSON.stringify({ message: messageToSend }),
+		// 	});
+
+		// 	if (!response.ok) {
+		// 		throw new Error(
+		// 			`Network response was not ok: ${response.statusText}`
+		// 		);
+		// 	}
+
+		// 	const data = await response.json();
+
+		// 	if (!data.output) {
+		// 		throw new Error("Invalid response format from the server.");
+		// 	}
+
+		// 	const aiResponse: Message = {
+		// 		id: Date.now() + 1,
+		// 		text: data.output, // The markdown text from the AI
+		// 		sender: "ai",
+		// 	};
+		// 	setMessages((prevMessages) => [...prevMessages, aiResponse]);
+		// } catch (error) {
+		// 	console.error("Failed to fetch from n8n:", error);
+		// 	const errorMessage: Message = {
+		// 		id: Date.now() + 1,
+		// 		text: "Sorry, something went wrong. Please try again.",
+		// 		sender: "ai",
+		// 	};
+		// 	setMessages((prevMessages) => [...prevMessages, errorMessage]);
+		// } finally {
+		// 	setIsLoading(false);
+		// }
 	};
 
 	return (
@@ -163,22 +203,24 @@ export default function ChatUI() {
 
 						<div className="p-3 bg-gray-800 flex justify-around h-[9vh]">
 							<form
-								onSubmit={handleSendMessage}
+								onSubmit={sendMessage}
 								className="flex items-center space-x-2 w-full"
 							>
 								<input
 									type="text"
-									value={input}
-									onChange={(e) => setInput(e.target.value)}
+									value={newMessage}
+									onChange={(e) =>
+										setNewMessage(e.target.value)
+									}
 									placeholder="Chat with AI assistant ..."
 									className="flex-1 p-2 bg-gray-700 border border-gray-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
 									autoComplete="off"
 								/>
-								{input.trim() ? (
+								{newMessage.trim() ? (
 									<button
 										type="submit"
 										disabled={
-											isLoading || input.trim() === ""
+											isLoading || !newMessage.trim()
 										}
 										className="p-2 bg-blue-600 rounded-xl hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-800 transition-colors"
 									>
