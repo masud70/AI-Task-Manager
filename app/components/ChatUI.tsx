@@ -44,8 +44,13 @@ export default function ChatUI() {
 			console.log("Received data:", data);
 			if (data.type === "controlPdf") {
 				console.log(`Controlling PDF to index: ${data.pdfIndex}`);
-				// alert(`Controlling PDF to index: ${data.pdfIndex}`);
 				setPdfIndex(data.pdfIndex);
+				ws.send(
+					JSON.stringify({
+						type: "ack",
+						text: `PDF index ${data.pdfIndex} received by the user.`,
+					})
+				);
 				return;
 			}
 			setMessages((prevMessages) => [
