@@ -21,6 +21,8 @@ export default function Page() {
 	const [isLoading, setIsLoading] = useState<boolean>(false);
 	const [file, setFile] = useState<File | null>(null);
 	const wsRef = useRef<WebSocket | null>(null);
+	const [wait, setWait] = useState<string>("");
+	const [idx, setIdx] = useState<number>(0);
 	const [chats, setChats] = useState<chatType>({
 		positive: [
 			{ id: 1, message: "Hello! How are you?" },
@@ -45,16 +47,19 @@ export default function Page() {
 		wsRef.current = ws;
 
 		ws.onopen = () => {
-			console.log("WebSocket connection opened");
+			console.log("WebSocket connection opened for control panel");
 		};
 
 		ws.onclose = () => {
-			console.log("WebSocket connection closed");
+			console.log("WebSocket connection closed for control panel");
 		};
 
 		ws.onmessage = (event) => {
-			console.log("Received message:", event.data);
-			setMessage(event.data);
+			console.log("Received message at control panel:", event.data);
+			const data = JSON.parse(event.data);
+			console.log("Parsed data at control panel:", data);
+
+			setMessage(data.text ? data.text : "No data received");
 		};
 
 		return () => {
@@ -64,19 +69,47 @@ export default function Page() {
 		};
 	}, []);
 
+	useEffect(() => {
+		if (message.trim()) {
+			setWait("");
+			return;
+		}
+		let dots = 1;
+		const interval = setInterval(() => {
+			setWait("Waiting for prompt from user" + ".".repeat(dots));
+			dots = dots < 3 ? dots + 1 : 0;
+		}, 1000);
+		return () => clearTimeout(interval);
+	}, [message]);
+
 	const sendMessage = (text: string) => {
 		if (!text.trim() || isLoading) return;
 
 		try {
 			setIsLoading(true);
 			if (wsRef.current?.readyState === WebSocket.OPEN) {
-				wsRef.current.send(text);
+				wsRef.current.send(
+					JSON.stringify({
+						type: "message",
+						text: text,
+						id: Date.now(),
+						sender: "ai",
+					})
+				);
 			}
 		} catch (e) {
 			console.error("WebSocket send error:", e);
 		} finally {
 			setMessage("");
 			setIsLoading(false);
+		}
+	};
+
+	const controlPdf = (index: number) => {
+		if (wsRef.current?.readyState === WebSocket.OPEN) {
+			wsRef.current.send(
+				JSON.stringify({ type: "controlPdf", pdfIndex: index })
+			);
 		}
 	};
 
@@ -137,23 +170,26 @@ export default function Page() {
 	};
 
 	return (
-		<div className="w-full h-screen text-center bg-gray-300 text-gray-800 p-2">
-			<h1 className="text-4xl font-bold border-b border-gray-400 pb-2">
+		<div className="w-full h-screen overflow-hidden text-center bg-gray-300 text-gray-800 p-2">
+			<h1 className="text-4xl font-bold border-b border-gray-400 pb-1">
 				Control Chats
 			</h1>
-			<div>
-				<table className="w-full mt-4 border-collapse border">
+			<div className="h-[90vh] overflow-auto">
+				<table className="w-full border-collapse border">
 					<thead>
 						<tr>
-							<th colSpan={3} className={`font-semibold p-1 ${message.trim() && 'bg-green-200'}`}>
-								{message
-									? message
-									: "Waiting for user prompts..."}
+							<th
+								colSpan={3}
+								className={`font-semibold p-1 ${
+									message.trim() && "bg-green-200"
+								}`}
+							>
+								{message ? message : wait}
 							</th>
 						</tr>
 						<tr className="bg-gray-400 border w-[100%] text-center">
 							<th className="border p-2 w-[10%]">ID</th>
-							<th className="p-2 flex-1">Actions</th>
+							<th className="p-2 flex-1 w-[80%]">Actions</th>
 							<th className="w-[150px] border">
 								<DropdownMenu>
 									<DropdownMenuTrigger>
@@ -175,15 +211,15 @@ export default function Page() {
 							</th>
 						</tr>
 					</thead>
-					<tbody className="border max-h-[70vh] overflow-y-auto">
+					<tbody className="border">
 						{chats[tone] ? (
 							chats[tone].map(
 								(chat: { id: number; message: string }) => (
-									<tr key={chat.id}>
+									<tr key={chat.id} className="border">
 										<td className="border p-1">
 											{chat.id}
 										</td>
-										<td className="border p-1">
+										<td className="border p-1 text-left">
 											{chat.message}
 										</td>
 										<td className="py-1 border">
@@ -268,6 +304,26 @@ export default function Page() {
 									className="py-0 px-8 cursor-pointer bg-green-600"
 								>
 									Upload
+								</Button>
+							</td>
+						</tr>
+						<tr>
+							<td colSpan={2} className="p-2 border">
+								<Input
+									type="number"
+									value={idx}
+									onChange={(e) =>
+										setIdx(Number(e.target.value))
+									}
+									className="px-2"
+								/>
+							</td>
+							<td>
+								<Button
+									onClick={() => controlPdf(idx)}
+									className="py-0 px-4 cursor-pointer bg-blue-600"
+								>
+									Control PDF
 								</Button>
 							</td>
 						</tr>

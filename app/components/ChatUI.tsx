@@ -18,6 +18,10 @@ export default function ChatUI() {
 	const [isLoading, setIsLoading] = useState<boolean>(false);
 	const chatContainerRef = useRef<HTMLDivElement>(null);
 	const [newMessage, setNewMessage] = useState("");
+	const [pdfUrl, setPdfUrl] = useState<string[]>([
+		"https://www.rd.usda.gov/sites/default/files/pdf-sample_0.pdf",
+	]);
+	const [pdfIndex, setPdfIndex] = useState<number>(-1);
 	const wsRef = useRef<WebSocket | null>(null);
 
 	useEffect(() => {
@@ -27,6 +31,7 @@ export default function ChatUI() {
 
 		ws.onopen = () => {
 			console.log("WebSocket connection opened");
+			ws.send(JSON.stringify({ type: "init" }));
 		};
 
 		ws.onclose = () => {
@@ -34,13 +39,21 @@ export default function ChatUI() {
 		};
 
 		ws.onmessage = (event) => {
-            setIsLoading(false);
+			setIsLoading(false);
+			const data = JSON.parse(event.data);
+			console.log("Received data:", data);
+			if (data.type === "controlPdf") {
+				console.log(`Controlling PDF to index: ${data.pdfIndex}`);
+				// alert(`Controlling PDF to index: ${data.pdfIndex}`);
+				setPdfIndex(data.pdfIndex);
+				return;
+			}
 			setMessages((prevMessages) => [
 				...prevMessages,
 				{
-					id: event.data.id ? event.data.id : Date.now(),
-					text: event.data.text ? event.data.text : event.data,
-					sender: event.data.sender ? event.data.sender : "ai",
+					id: data.id ? data.id : Date.now(),
+					text: data.text ? data.text : "No data received",
+					sender: data.sender ? data.sender : "ai",
 				},
 			]);
 		};
@@ -75,12 +88,15 @@ export default function ChatUI() {
 		try {
 			setIsLoading(true);
 			if (wsRef.current?.readyState === WebSocket.OPEN) {
-				wsRef.current.send(newMessage);
+				wsRef.current.send(JSON.stringify(userMessage));
 			}
 		} catch (e) {
 			console.error("WebSocket send error:", e);
 		} finally {
 			setNewMessage("");
+			setTimeout(() => {
+				setIsLoading(false);
+			}, 60 * 1000);
 		}
 
 		// try {
@@ -253,7 +269,14 @@ export default function ChatUI() {
 						</div>
 					</div>
 					<div className="hidden sm:block w-[40%]">
-						<UpcomingEvents />
+						{/* <UpcomingEvents /> */}
+						{pdfIndex >= 0 && (
+							<embed
+								src={`./pdf/${pdfIndex}.pdf`}
+								type="application/pdf"
+								className="w-full h-full"
+							/>
+						)}
 					</div>
 				</div>
 			</div>

@@ -22,21 +22,86 @@ nextApp.prepare().then(() => {
 
 	const wss = new WebSocketServer({ noServer: true });
 
-	wss.on("connection", (ws: WebSocket, req: any) => {
+	wss.on("connection", (ws: WebSocket, _req: any) => {
 		clients.add(ws);
 		console.log("New client connected");
 
 		ws.on("message", (message: Buffer, isBinary: boolean) => {
-			console.log(`Message received: ${message}`);
-			clients.forEach((client) => {
-				if (
-					client.readyState === WebSocket.OPEN &&
-					client !== ws &&
-					message.toString() !== `{"event":"ping"}`
-				) {
-					client.send(message, { binary: isBinary });
+			try {
+				const data = JSON.parse(message.toString());
+				console.log("Parsed data:", data);
+
+				if (data.type === "controlPdf") {
+					console.log(
+						`Received PDF control command: ${data.pdfIndex}`
+					);
+					clients.forEach((client) => {
+						if (
+							client.readyState === WebSocket.OPEN &&
+							client !== ws
+						) {
+							console.log(
+								"Sending PDF control command to client"
+							);
+							client.send(
+								JSON.stringify({
+									type: "controlPdf",
+									pdfIndex: data.pdfIndex,
+								})
+							);
+						}
+					});
+					return;
+				} else if (data.type === "init") {
+					console.log("Client initialized");
+					ws.send(
+						JSON.stringify({
+							id: Date.now(),
+							text: "Hey there! I'm your task management assistant. Could you please tell me the event you'd like to schedule? Try to be as detailed as possible in your command so we can get things out quickly",
+							sender: "ai",
+						})
+					);
+					setTimeout(() => {
+						ws.send(
+							JSON.stringify({
+								id: Date.now(),
+								text: "Also, would you like me to automatically add all your upcoming events to your Google Calendar?",
+								sender: "ai",
+							})
+						);
+					}, 1000);
+
+					clients.forEach((client) => {
+						if (
+							client.readyState === WebSocket.OPEN &&
+							client !== ws
+						) {
+							client.send(
+								JSON.stringify({
+									type: "info",
+									text: "A new user has joined the chat.",
+								})
+							);
+						}
+					});
+					return;
+				} else if (data.type === "ping") {
+					console.log("Received ping event");
+					return;
+				} else {
+					console.log("Broadcasting message to other clients");
+					clients.forEach((client) => {
+						if (
+							client.readyState === WebSocket.OPEN &&
+							client !== ws
+						) {
+							client.send(JSON.stringify(data));
+						}
+					});
 				}
-			});
+			} catch (error) {
+				console.error("Error handling message:", error);
+			}
 		});
 
 		ws.on("close", () => {
